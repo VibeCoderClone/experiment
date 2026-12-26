@@ -12,8 +12,9 @@ env:
   GH_REPO: ${{ github.repository }}
 
 jobs:
-  cancel:
-    runs-on: ubuntu-slim
+  root:
+    # not ubuntu-slim: it stops jobs after 15 minutes, too short to wait for builds
+    runs-on: ubuntu-latest
     steps:
       - name: Cancel all previous runs
         run: |
@@ -28,61 +29,28 @@ jobs:
             done
           done
 
-  # The loop: up to 5 builds, the next one only if the last was cancelled.
-  # One job per attempt, because an ubuntu-slim job is stopped after 15 minutes.
-  try1:
-    needs: cancel
-    runs-on: ubuntu-slim
-    outputs: &outputs
-      result: ${{ steps.fire.outputs.result }}
-    steps: &fire
-      - id: fire
-        name: Fire build_ipa and wait
+      - name: Fire build_ipa (5 times at most)
         run: |
-          tag="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
-          gh workflow run build_ipa.yml --ref "$GITHUB_REF_NAME" -f tag="$tag"
+          for try in 1 2 3 4 5; do
+            tag="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$try"
+            gh workflow run build_ipa.yml --ref "$GITHUB_REF_NAME" -f tag="$tag"
 
-          id=""
-          for i in $(seq 30); do
-            sleep 5
-            id=$(gh run list --workflow build_ipa.yml --limit 20 --json databaseId,displayTitle \
-              --jq ".[] | select(.displayTitle == \"build_ipa $tag\") | .databaseId")
-            [ -n "$id" ] && break
+            id=""
+            for i in $(seq 30); do
+              sleep 5
+              id=$(gh run list --workflow build_ipa.yml --limit 20 --json databaseId,displayTitle \
+                --jq ".[] | select(.displayTitle == \"build_ipa $tag\") | .databaseId")
+              [ -n "$id" ] && break
+            done
+            [ -n "$id" ] || { echo "build_ipa run never appeared"; exit 1; }
+
+            until [ "$(gh run view "$id" --json status --jq .status)" = completed ]; do sleep 20; done
+            result=$(gh run view "$id" --json conclusion --jq .conclusion)
+            # no steps means no runner ever took the job, which GitHub reports as "failure"
+            steps=$(gh run view "$id" --json jobs --jq '[.jobs[].steps[]?] | length')
+            echo "build $try: $result, $steps steps ran"
+
+            [ "$result" = success ] && exit 0
+            [ "$result" = cancelled ] || [ "$steps" = 0 ] || exit 1
           done
-          [ -n "$id" ] || { echo "build_ipa run never appeared"; exit 1; }
-
-          until [ "$(gh run view "$id" --json status --jq .status)" = completed ]; do sleep 20; done
-          result=$(gh run view "$id" --json conclusion --jq .conclusion)
-          echo "result=$result" >> "$GITHUB_OUTPUT"
-          echo "build_ipa: $result"
-
-          # fail on a real build failure, or if the 5th build is cancelled too
-          [ "$result" = success ] || { [ "$result" = cancelled ] && [ "$GITHUB_JOB" != try5 ]; }
-
-  try2:
-    needs: try1
-    if: needs.try1.outputs.result == 'cancelled'
-    runs-on: ubuntu-slim
-    outputs: *outputs
-    steps: *fire
-
-  try3:
-    needs: try2
-    if: needs.try2.outputs.result == 'cancelled'
-    runs-on: ubuntu-slim
-    outputs: *outputs
-    steps: *fire
-
-  try4:
-    needs: try3
-    if: needs.try3.outputs.result == 'cancelled'
-    runs-on: ubuntu-slim
-    outputs: *outputs
-    steps: *fire
-
-  try5:
-    needs: try4
-    if: needs.try4.outputs.result == 'cancelled'
-    runs-on: ubuntu-slim
-    outputs: *outputs
-    steps: *fire
+          exit 1
