@@ -1,0 +1,81 @@
+import SwiftUI
+
+func grotesk(_ s: CGFloat) -> Font { .custom("SpaceGrotesk-Bold", fixedSize: s) }
+let red = Color(red: 1, green: 0, blue: 60/255), cyan = Color(red: 0, green: 220/255, blue: 1)
+
+/// The one screen of the app. Unbound opens the verbose log over it.
+struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var verbose = false
+    @State private var start = Date()
+
+    var body: some View {
+        GeometryReader { outer in
+            let safe = outer.safeAreaInsets
+            GeometryReader { g in
+                TimelineView(.animation) { ctx in
+                    let t = max(0, ctx.date.timeIntervalSince(start))
+                    screen(g.size, safe, t: t, css: reduce ? 0 : t)
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .statusBarHidden()
+    }
+
+    func screen(_ size: CGSize, _ safe: EdgeInsets, t: Double, css: Double) -> some View {
+        let w = size.width, h = size.height
+        let panelTop = max(168, safe.top + 68)
+        return ZStack(alignment: .topLeading) {
+            Fog(time: css, freq: Fog.frequency(t))
+            VStack(alignment: .trailing, spacing: 0) {
+                WarpText(text: "MoeStore", size: 56, t: t).frame(height: 71.5)
+                WarpText(text: "Thank dopamine", size: 18, t: t, stroke: 0.4).frame(height: 23).padding(.trailing, 1.5)
+            }
+            .fixedSize().frame(width: w).offset(y: h / 2 - 34)
+            unbound(t: t, css: css).offset(x: w / 2 - 110, y: h / 2 + 68)
+            gear.offset(x: w - 68, y: max(20, safe.top))
+            if verbose {
+                Panel(size: CGSize(width: w, height: h - panelTop), t: t, css: css).offset(y: panelTop)
+                dumpLog(t).offset(x: w / 2 - 90, y: h - 36 - max(6, safe.bottom))
+            }
+        }
+        .frame(width: w, height: h, alignment: .topLeading)
+    }
+
+    func unbound(t: Double, css: Double) -> some View {
+        Button { verbose = true } label: {
+            ZStack(alignment: .topLeading) {
+                Color(white: 34/255)
+                Static(table: Noise.s5, freq: 0.8, size: CGSize(width: 300, height: 100), time: css)
+                    .offset(x: -10, y: -22)
+                WarpText(text: "Unbound", size: 24, t: t, spacing: 0.96)
+                    .frame(width: 220, height: 60)
+            }
+            .frame(width: 220, height: 60, alignment: .topLeading).clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    var gear: some View {
+        Button {} label: {
+            Gear().stroke(.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                .frame(width: 30, height: 30)
+                .shadow(color: red, radius: 0, x: -2).shadow(color: cyan, radius: 0, x: 2)
+                .frame(width: 48, height: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel("Settings")
+    }
+
+    func dumpLog(_ t: Double) -> some View {
+        Button {} label: {
+            HStack(spacing: 0) {
+                WarpText(text: "Dump", size: 18, t: t)
+                Text(" ").font(grotesk(18))
+                WarpText(text: "log", size: 18, t: t, first: 4)
+            }
+            .frame(width: 180, height: 36).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct Panel: View {
-    let t: Double, css: Double
+    let size: CGSize, t: Double, css: Double
     let lines = ["[*] MoeStore v1.0 starting", "[*] device: detecting...", "[+] device found",
         "[*] checking environment", "[+] environment ok", "[*] preparing payload", "[*] mounting filesystem",
         "[+] filesystem mounted", "[*] loading tweaks", "[*] patching preferences",
@@ -10,34 +10,34 @@ struct Panel: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color(red: 12/255, green: 12/255, blue: 18/255)
-            Static(table: Noise.s9, freq: 0.7, size: CGSize(width: 470, height: 740), time: css)
+            Static(table: Noise.s9, freq: 0.7, size: CGSize(width: size.width + 80, height: size.height + 64), time: css)
                 .opacity(0.18).offset(x: -10, y: -30)
             if let image = swirl(t) {
                 Image(decorative: image, scale: 1).resizable().interpolation(.medium)
-                    .frame(width: 390, height: 676).opacity(0.85)
+                    .frame(width: size.width, height: size.height).opacity(0.85)
             }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(lines.indices, id: \.self) { i in
                     Text(lines[i]).font(.system(size: 14, design: .monospaced)).tracking(-0.5)
                         .foregroundStyle(.white).fixedSize()
-                        .frame(width: 354, height: 17, alignment: .leading)
+                        .frame(width: size.width - 36, height: 17, alignment: .leading)
                         .modifier(Warp(i: i, t: t, amp: 0.3))
                 }
             }.offset(x: 18, y: 66)
-            header.frame(width: 390, height: 36).offset(y: 15)
+            header.frame(width: size.width, height: 36).offset(y: 15)
             VStack(spacing: 0) {
                 Color.white.opacity(0.35).frame(height: 3)
                 Color.clear.frame(height: 70)
             }
-            .background(.white.opacity(0.09)).frame(width: 390)
-            .offset(y: -120 + 840 * css.truncatingRemainder(dividingBy: 4) / 4)
-            Canvas { g, size in
-                for y in stride(from: 3.0, to: size.height, by: 4) {
-                    g.fill(Path(CGRect(x: 0, y: y, width: size.width, height: 1)), with: .color(.black.opacity(0.4)))
+            .background(.white.opacity(0.09)).frame(width: size.width)
+            .offset(y: -120 + (size.height + 164) * css.truncatingRemainder(dividingBy: 4) / 4)
+            Canvas { g, area in
+                for y in stride(from: area.height - 1, through: 0, by: -4) {
+                    g.fill(Path(CGRect(x: 0, y: y, width: area.width, height: 1)), with: .color(.black.opacity(0.4)))
                 }
             }
         }
-        .frame(width: 390, height: 676, alignment: .topLeading)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .circular))
     }
 
