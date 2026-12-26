@@ -6,6 +6,12 @@ on:
       tag:
         description: Set by Root to find this run
         default: manual
+      device_id:
+        description: iPhoneX,Y (blank = repo var or iPhone11,2)
+        default: ""
+      ios_version:
+        description: iOS version (blank = repo var or 17.3)
+        default: ""
 
 permissions:
   contents: read
@@ -13,17 +19,16 @@ permissions:
 env:
   DEVICE_ID: ${{ inputs.device_id || vars.IOS_DEVICE_ID || 'iPhone11,2' }}
   IOS_VERSION: ${{ inputs.ios_version || vars.IOS_VERSION || '17.3' }}
+
 jobs:
-  derive_offsets:
+  build_ipa:
     runs-on: macos-latest
-    outputs:
-      have_header: ${{ steps.derive.outputs.ok }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Install ipsw
         continue-on-error: true
-        run: brew install blacktop/tap/ipsw
+        run: brew install --formula blacktop/tap/ipsw
 
       - name: Resolve IPSW URL
         id: resolve
@@ -53,8 +58,8 @@ jobs:
 
       - name: Symbolicate kernel
         if: steps.kc.outputs.path != ''
-        continue-on-error: true
         id: syms
+        continue-on-error: true
         run: |
           set -euo pipefail
           KC="${{ steps.kc.outputs.path }}"
@@ -88,7 +93,7 @@ jobs:
                   sym[v] = addr
 
           base = 0xFFFFFFF007004000
-          allproc = sym.get("_allproc", 0)
+          allproc = sym.get("_allproc", 0) or sym.get("_kernproc", 0)
           off_allproc = (allproc - base) if allproc else 0
 
           T = {
@@ -122,32 +127,11 @@ jobs:
           PY
           echo "ok=true" >> "$GITHUB_OUTPUT"
 
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: derived-offsets
-          path: out/derived_offsets.h
-          if-no-files-found: warn
-
-  build_ipa:
-    needs: derive_offsets
-    if: always()
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download derived offsets
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: derived-offsets
-          path: MoeStore/Exploit/
-
       - name: Wire derived offsets into primitives.h
-        if: needs.derive_offsets.outputs.have_header == 'true'
+        if: steps.derive.outputs.ok == 'true'
         run: |
           set -euo pipefail
+          cp out/derived_offsets.h MoeStore/Exploit/derived_offsets.h
           python3 - <<'PY'
           from pathlib import Path
           p = Path("MoeStore/Exploit/primitives.h")
