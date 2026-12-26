@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// translate + skewX about the centre, with the two hue-cycling hard shadows
-struct Warp: ViewModifier {
+/// `content` is given the colour to draw in: tinting at the source avoids a filter pass per copy
+struct Warp<Content: View>: View {
     let i: Int, t: Double
     var amp = 1.0, shadows = true
-    func body(content: Content) -> some View {
+    @ViewBuilder var content: (Color) -> Content
+    var body: some View {
         let n = Double(i)
         let x = sin(n * 0.9 - t * 2.1) * 4 * amp
         let y = sin(n * 0.6 + t * 2.7) * 6 * amp
@@ -14,10 +16,10 @@ struct Warp: ViewModifier {
         func color(_ d: Double) -> Color { Color(hue: d / 360, saturation: 0.9, brightness: 1) }
         return ZStack {
             if shadows {
-                content.colorMultiply(color((h + 180).truncatingRemainder(dividingBy: 360))).offset(x: s)
-                content.colorMultiply(color(h)).offset(x: -s)
+                content(color((h + 180).truncatingRemainder(dividingBy: 360))).offset(x: s)
+                content(color(h)).offset(x: -s)
             }
-            content
+            content(.white)
         }
         .visualEffect { view, p in
             view.transformEffect(CGAffineTransform(a: 1, b: 0, c: k, d: 1, tx: x - k * p.size.height / 2, ty: y))
@@ -31,17 +33,18 @@ struct WarpText: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(text.enumerated()), id: \.offset) { i, c in
-                let g = Text(String(c)).font(grotesk(size)).foregroundStyle(.white)
-                ZStack {
-                    if stroke > 0 {
-                        ForEach(0..<8, id: \.self) { a in
-                            g.offset(x: stroke * cos(Double(a) * .pi / 4), y: stroke * sin(Double(a) * .pi / 4))
+                Warp(i: i + first, t: t) { color in
+                    let g = Text(String(c)).font(grotesk(size)).foregroundStyle(color)
+                    ZStack {
+                        if stroke > 0 {
+                            ForEach(0..<8, id: \.self) { a in
+                                g.offset(x: stroke * cos(Double(a) * .pi / 4), y: stroke * sin(Double(a) * .pi / 4))
+                            }
                         }
+                        g
                     }
-                    g
+                    .padding(.trailing, spacing)
                 }
-                .padding(.trailing, spacing)
-                .modifier(Warp(i: i + first, t: t))
             }
         }.fixedSize()
     }
@@ -85,12 +88,14 @@ struct Fog: View {
 
 struct Static: View {
     let table: [Float], freq: Double, size: CGSize, time: Double
+    @Environment(\.displayScale) var scale
     var body: some View {
         let steps: [CGSize] = [.zero, .init(width: -37, height: 11), .init(width: -13, height: -17),
                                .init(width: -52, height: -5), .init(width: -24, height: 19)]
-        Rectangle()
-            .colorEffect(ShaderLibrary.tvStatic(.floatArray(table), .float(freq)))
-            .frame(width: size.width, height: size.height)
+        // the noise itself never moves: draw it once, then only shift the layer
+        let pixels = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        MetalView(fragment: "tvStatic", pixels: pixels, uniforms: [Float(scale), Float(freq)], table: table)
+            .frame(width: pixels.width / scale, height: pixels.height / scale)
             .offset(steps[Int(time.truncatingRemainder(dividingBy: 0.4) / 0.08) % 5])
             .allowsHitTesting(false)
     }

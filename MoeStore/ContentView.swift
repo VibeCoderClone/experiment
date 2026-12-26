@@ -7,6 +7,7 @@ let red = Color(red: 1, green: 0, blue: 60/255), cyan = Color(red: 0, green: 220
 struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var verbose = false
+    @State private var toggled = Date.distantPast // when `verbose` last changed
     @State private var start = Date()
 
     var body: some View {
@@ -15,7 +16,10 @@ struct ContentView: View {
             GeometryReader { g in
                 TimelineView(.animation) { ctx in
                     let t = max(0, ctx.date.timeIntervalSince(start))
-                    screen(g.size, safe, t: t, css: reduce ? 0 : t)
+                    // 0 = log hidden below the screen, 1 = fully up; eased out over 0.4s
+                    let x = reduce ? 1 : min(max(ctx.date.timeIntervalSince(toggled) / 0.4, 0), 1)
+                    let eased = 1 - pow(1 - x, 3)
+                    screen(g.size, safe, t: t, css: reduce ? 0 : t, up: verbose ? eased : 1 - eased)
                 }
             }
             .ignoresSafeArea()
@@ -23,28 +27,36 @@ struct ContentView: View {
         .statusBarHidden()
     }
 
-    func screen(_ size: CGSize, _ safe: EdgeInsets, t: Double, css: Double) -> some View {
+    func screen(_ size: CGSize, _ safe: EdgeInsets, t: Double, css: Double, up: Double) -> some View {
         let w = size.width, h = size.height
         let panelTop = max(168, safe.top + 68)
+        let slide = (h - panelTop) * (1 - up), covered = up == 1
         return ZStack(alignment: .topLeading) {
-            Fog(time: css, freq: Fog.frequency(t))
-            VStack(alignment: .trailing, spacing: 0) {
-                WarpText(text: "MoeStore", size: 56, t: t).frame(height: 71.5)
-                WarpText(text: "Thank dopamine", size: 18, t: t, stroke: 0.4).frame(height: 23).padding(.trailing, 1.5)
+            // the open panel is opaque: only draw what still shows above it and around its 32pt corners
+            Fog(time: css, freq: Fog.frequency(t)).frame(height: covered ? panelTop + 32 : h)
+            if !covered {
+                VStack(alignment: .trailing, spacing: 0) {
+                    WarpText(text: "MoeStore", size: 56, t: t).frame(height: 71.5)
+                    WarpText(text: "Thank dopamine", size: 18, t: t, stroke: 0.4).frame(height: 23).padding(.trailing, 1.5)
+                }
+                .fixedSize().frame(width: w).offset(y: h / 2 - 34)
+                unbound(t: t, css: css).offset(x: w / 2 - 110, y: h / 2 + 68).allowsHitTesting(up == 0)
             }
-            .fixedSize().frame(width: w).offset(y: h / 2 - 34)
-            unbound(t: t, css: css).offset(x: w / 2 - 110, y: h / 2 + 68)
             gear.offset(x: w - 68, y: max(20, safe.top))
-            if verbose {
-                Panel(size: CGSize(width: w, height: h - panelTop), t: t, css: css).offset(y: panelTop)
-                dumpLog(t).offset(x: w / 2 - 90, y: h - 36 - max(6, safe.bottom))
+            if verbose || up > 0 {
+                Panel(size: CGSize(width: w, height: h - panelTop), t: t, css: css).offset(y: panelTop + slide)
+                closeLog(t).offset(x: w / 2 - 90, y: h - 36 - max(6, safe.bottom) + slide)
+                    .allowsHitTesting(covered)
             }
         }
         .frame(width: w, height: h, alignment: .topLeading)
     }
 
     func unbound(t: Double, css: Double) -> some View {
-        Button { verbose = true } label: {
+        Button {
+            verbose = true
+            toggled = Date()
+        } label: {
             ZStack(alignment: .topLeading) {
                 Color(white: 34/255)
                 Static(table: Noise.s5, freq: 0.8, size: CGSize(width: 300, height: 100), time: css)
@@ -67,12 +79,15 @@ struct ContentView: View {
         .buttonStyle(.plain).accessibilityLabel("Settings")
     }
 
-    func dumpLog(_ t: Double) -> some View {
-        Button {} label: {
+    func closeLog(_ t: Double) -> some View {
+        Button {
+            verbose = false
+            toggled = Date()
+        } label: {
             HStack(spacing: 0) {
-                WarpText(text: "Dump", size: 18, t: t)
+                WarpText(text: "Close", size: 18, t: t)
                 Text(" ").font(grotesk(18))
-                WarpText(text: "log", size: 18, t: t, first: 4)
+                WarpText(text: "log", size: 18, t: t, first: 5)
             }
             .frame(width: 180, height: 36).contentShape(Rectangle())
         }
