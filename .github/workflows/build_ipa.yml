@@ -63,12 +63,20 @@ jobs:
         run: |
           set -euo pipefail
           KC="${{ steps.kc.outputs.path }}"
-          mkdir -p syms
-          ipsw kernel symbolicate -o syms/ "$KC"
-          ls -la syms/
-          JSON=$(find syms -type f -name '*.json' | head -1)
-          [ -n "$JSON" ] || { echo "::warning::no symbols json produced"; exit 1; }
-          echo "json=$JSON" >> "$GITHUB_OUTPUT"
+          ipsw kernel symbolicate "$KC" > syms.txt 2> syms.err || true
+          echo "--- stdout (first 30) ---"; head -30 syms.txt
+          echo "--- stderr (first 30) ---"; head -30 syms.err
+          echo "--- counts ---"
+          echo "stdout lines: $(wc -l < syms.txt)"
+          echo "stderr lines: $(wc -l < syms.err)"
+          echo "allproc/kernproc matches:"
+          grep -E '^0x[0-9A-Fa-f]+\s+_?k?e?r?n?p?r?o?c?$' syms.txt | head -5 || true
+          grep -E '_allproc|_kernproc' syms.txt | head -5 || true
+          if [ -s syms.txt ]; then
+            echo "file=syms.txt" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::syms.txt empty"
+          fi
 
       - name: Derive offsets header
         id: derive
@@ -76,21 +84,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          JSON="${{ steps.syms.outputs.json }}"
-          [ -n "$JSON" ] || { echo "::warning::no json from symbolicate step"; exit 0; }
-          JSON="$JSON" python3 <<'PY'
-          import json, os
+          SYMS="${{ steps.syms.outputs.file }}"
+          [ -n "$SYMS" ] && [ -f "$SYMS" ] || { echo "::warning::no syms file"; exit 0; }
+          SYMS="$SYMS" python3 <<'PY'
+          import os, re
           from pathlib import Path
 
-          data = json.loads(Path(os.environ["JSON"]).read_text())
+          text = Path(os.environ["SYMS"]).read_text(errors="replace")
           sym = {}
-          for k, v in data.items():
-              try:
-                  addr = int(k) if str(k).isdigit() else int(str(k), 16)
-              except Exception:
-                  continue
-              if isinstance(v, str) and v:
-                  sym[v] = addr
+          for line in text.splitlines():
+              m = re.match(r'^0x([0-9A-Fa-f]+)\s+(.+)$', line.strip())
+              if m:
+                  sym[m.group(2).strip()] = int(m.group(1), 16)
 
           base = 0xFFFFFFF007004000
           allproc = sym.get("_allproc", 0) or sym.get("_kernproc", 0)
@@ -124,6 +129,8 @@ jobs:
           print(f"[+] _allproc    = 0x{allproc:X}")
           print(f"[+] OFF_ALLPROC = 0x{off_allproc:X}  base=0x{base:X}")
           print(f"[+] symbols parsed: {len(sym)}")
+          print(f"[+] _allproc in table: {'_allproc' in sym}")
+          print(f"[+] _kernproc in table: {'_kernproc' in sym}")
           PY
           echo "ok=true" >> "$GITHUB_OUTPUT"
 
@@ -150,17 +157,47 @@ jobs:
           set -euo pipefail
           chmod +x MoeStore/Exploit/setup_exploits.sh
           bash MoeStore/Exploit/setup_exploits.sh
+          echo "--- vendor tree ---"
+          find MoeStore/Exploit/vendor -maxdepth 3 -type f 2>/dev/null | sort | head -50 || true
 
       - name: Build unsigned IPA
         run: |
-          xcodebuild -downloadComponent MetalToolchain
-          xcodebuild -project MoeStore.xcodeproj -target MoeStore -configuration Release \
-            -sdk iphoneos SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build
+          set -euo pipefail
+          echo "--- pre-build sanity ---"
+          ls -la MoeStore/Exploit/
+          ls -la MoeStore/Exploit/vendor/clearsword/ 2>&1 || true
+          ls -la MoeStore/Exploit/vendor/momentarius/ 2>&1 || true
+          ls -la MoeStore/Exploit/vendor/libgrabkernel2/ 2>&1 || true
+
+          xcodebuild -downloadComponent MetalToolchain || echo "[!] MetalToolchain fetch failed, continuing"
+
+          set +e
+          xcodebuild \
+            -project MoeStore.xcodeproj \
+            -target MoeStore \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build > build.log 2>&1
+          RC=$?
+          set -e
+
+          if [ $RC -ne 0 ]; then
+            echo "--- xcodebuild failed (rc=$RC); last 200 lines ---"
+            tail -200 build.log
+            echo "--- error lines ---"
+            grep -nE 'error:|fatal error|ld: |clang: error' build.log | tail -100 || true
+            exit $RC
+          fi
+
           mkdir Payload
           cp -R build/Release-iphoneos/MoeStore.app Payload/
           zip -qry MoeStore.ipa Payload
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: MoeStore-ipa
           path: MoeStore.ipa
+          if-no-files-found: warn
