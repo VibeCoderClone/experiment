@@ -1,0 +1,88 @@
+name: Root
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  cancel:
+    runs-on: ubuntu-slim
+    steps:
+      - name: Cancel all previous runs
+        run: |
+          # Root goes first, so an old loop can't re-fire a build we cancel
+          for wf in root.yml build_ipa.yml; do
+            for attempt in $(seq 30); do
+              ids=$(gh run list --workflow "$wf" --limit 100 --json databaseId,status \
+                --jq ".[] | select(.status != \"completed\" and .databaseId < $GITHUB_RUN_ID) | .databaseId")
+              [ -z "$ids" ] && break
+              for id in $ids; do gh run cancel "$id" || true; done
+              sleep 10
+            done
+          done
+
+  # The loop: up to 5 builds, the next one only if the last was cancelled.
+  # One job per attempt, because an ubuntu-slim job is stopped after 15 minutes.
+  try1:
+    needs: cancel
+    runs-on: ubuntu-slim
+    outputs: &outputs
+      result: ${{ steps.fire.outputs.result }}
+    steps: &fire
+      - id: fire
+        name: Fire build_ipa and wait
+        run: |
+          tag="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+          gh workflow run build_ipa.yml --ref "$GITHUB_REF_NAME" -f tag="$tag"
+
+          id=""
+          for i in $(seq 30); do
+            sleep 5
+            id=$(gh run list --workflow build_ipa.yml --limit 20 --json databaseId,displayTitle \
+              --jq ".[] | select(.displayTitle == \"build_ipa $tag\") | .databaseId")
+            [ -n "$id" ] && break
+          done
+          [ -n "$id" ] || { echo "build_ipa run never appeared"; exit 1; }
+
+          until [ "$(gh run view "$id" --json status --jq .status)" = completed ]; do sleep 20; done
+          result=$(gh run view "$id" --json conclusion --jq .conclusion)
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          echo "build_ipa: $result"
+
+          # fail on a real build failure, or if the 5th build is cancelled too
+          [ "$result" = success ] || { [ "$result" = cancelled ] && [ "$GITHUB_JOB" != try5 ]; }
+
+  try2:
+    needs: try1
+    if: needs.try1.outputs.result == 'cancelled'
+    runs-on: ubuntu-slim
+    outputs: *outputs
+    steps: *fire
+
+  try3:
+    needs: try2
+    if: needs.try2.outputs.result == 'cancelled'
+    runs-on: ubuntu-slim
+    outputs: *outputs
+    steps: *fire
+
+  try4:
+    needs: try3
+    if: needs.try3.outputs.result == 'cancelled'
+    runs-on: ubuntu-slim
+    outputs: *outputs
+    steps: *fire
+
+  try5:
+    needs: try4
+    if: needs.try4.outputs.result == 'cancelled'
+    runs-on: ubuntu-slim
+    outputs: *outputs
+    steps: *fire

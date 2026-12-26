@@ -1,0 +1,31 @@
+name: build_ipa
+run-name: build_ipa ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Set by Root to find this run
+        default: manual
+
+permissions:
+  contents: read
+
+jobs:
+  build_ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build unsigned IPA
+        run: |
+          xcodebuild -downloadComponent MetalToolchain
+          xcodebuild -project MoeStore.xcodeproj -target MoeStore -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R build/Release-iphoneos/MoeStore.app Payload/
+          zip -qry MoeStore.ipa Payload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MoeStore-ipa
+          path: MoeStore.ipa
