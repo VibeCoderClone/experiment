@@ -9,7 +9,6 @@ struct MoeStoreApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(rootStatus)
-                .rootAlert(status: rootStatus)
-        }
+                        }
     }
 }

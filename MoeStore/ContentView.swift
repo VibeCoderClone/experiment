@@ -58,25 +58,36 @@ struct ContentView: View {
         Button {
             DispatchQueue.global(qos: .userInitiated).async {
                 if offsets_are_resolved() == 0 {
+                    LogStore.shared.append("[*] fetching kernelcache + resolving offsets...")
                     if !KernelcacheFetcher.fetchAndResolve() {
                         DispatchQueue.main.async {
-                            rootStatus.present(title: "Offsets unresolved",
-                                               message: "Kernelcache fetch/XPF failed. See log.")
+                            LogStore.shared.append("[!] kernelcache/XPF resolve failed")
+                            verbose = true
+                            toggled = Date()
                         }
                         return
                     }
+                    LogStore.shared.append("[+] offsets resolved")
                 }
+                LogStore.shared.append("[*] running exploit chain...")
                 let r = run_exploit_chain()
                 DispatchQueue.main.async {
                     rootStatus.refresh()
-                    if r != 0 {
-                        rootStatus.present(
-                            title: "Exploit Refused (\(r))",
-                            message: "code \(r)\n\n-100 Dopamine running\n-101 OFF_* still 0x0\n-102 DIRECT_MAP_BASE not verified"
-                        )
-                    } else {
-                        rootStatus.present(title: "Rooted", message: "uid 0")
+                    let msg: String
+                    switch r {
+                    case 0:    msg = "[+] ROOTED uid=0"
+                    case -1:   msg = "[!] clearsword_run failed"
+                    case -2:   msg = "[!] cpufamily query failed"
+                    case -3:   msg = "[!] unsupported chip"
+                    case -10:  msg = "[!] proc_find failed"
+                    case -11:  msg = "[!] ucred read failed"
+                    case -12:  msg = "[!] ucred write failed (uid!=0)"
+                    case -100: msg = "[!] refused: Dopamine markers present"
+                    case -101: msg = "[!] refused: offsets unresolved"
+                    case -102: msg = "[!] refused: direct map unavailable"
+                    default:   msg = "[!] exploit rc=\(r)"
                     }
+                    LogStore.shared.append(msg)
                     verbose = true
                     toggled = Date()
                 }

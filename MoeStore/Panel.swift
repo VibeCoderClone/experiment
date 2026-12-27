@@ -2,10 +2,7 @@ import SwiftUI
 
 struct Panel: View {
     let size: CGSize, t: Double, css: Double
-    let lines = ["[*] MoeStore v1.0 starting", "[*] device: detecting...", "[+] device found",
-        "[*] checking environment", "[+] environment ok", "[*] preparing payload", "[*] mounting filesystem",
-        "[+] filesystem mounted", "[*] loading tweaks", "[*] patching preferences",
-        "[+] preferences patched", "[*] respringing soon..."]
+    @ObservedObject var log = LogStore.shared
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -15,9 +12,9 @@ struct Panel: View {
             swirl(t).frame(width: size.width, height: size.height).opacity(0.85)
                 .allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(lines.indices, id: \.self) { i in
+                ForEach(log.lines.indices, id: \.self) { i in
                     Warp(i: i, t: t, amp: 0.3) { color in
-                        Text(lines[i]).font(.system(size: 14, design: .monospaced)).tracking(-0.5)
+                        Text(log.lines[i]).font(.system(size: 14, design: .monospaced)).tracking(-0.5)
                             .foregroundStyle(color).fixedSize()
                             .frame(width: size.width - 36, height: 17, alignment: .leading)
                     }
