@@ -1,10 +1,12 @@
 import SwiftUI
+import Dispatch
 
 func grotesk(_ s: CGFloat) -> Font { .custom("SpaceGrotesk-Bold", fixedSize: s) }
 let red = Color(red: 1, green: 0, blue: 60/255), cyan = Color(red: 0, green: 220/255, blue: 1)
 
 /// The one screen of the app. Unbound opens the verbose log over it.
 struct ContentView: View {
+    @EnvironmentObject var rootStatus: RootStatus
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var verbose = false
     @State private var toggled = Date.distantPast // when `verbose` last changed
@@ -54,8 +56,22 @@ struct ContentView: View {
 
     func unbound(t: Double, css: Double) -> some View {
         Button {
-            verbose = true
-            toggled = Date()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let r = run_exploit_chain()
+                DispatchQueue.main.async {
+                    rootStatus.refresh()
+                    if r != 0 {
+                        rootStatus.present(
+                            title: "Exploit Refused (\(r))",
+                            message: "code \(r)\n\n-100 Dopamine running\n-101 OFF_* still 0x0\n-102 DIRECT_MAP_BASE not verified"
+                        )
+                    } else {
+                        rootStatus.present(title: "Rooted", message: "uid 0")
+                    }
+                    verbose = true
+                    toggled = Date()
+                }
+            }
         } label: {
             ZStack(alignment: .topLeading) {
                 Color(white: 34/255)
