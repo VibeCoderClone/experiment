@@ -11,15 +11,23 @@ struct Panel: View {
                 .opacity(0.18).offset(x: -10, y: -30)
             swirl(t).frame(width: size.width, height: size.height).opacity(0.85)
                 .allowsHitTesting(false)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(log.lines.indices, id: \.self) { i in
-                    Warp(i: i, t: t, amp: 0.3) { color in
-                        Text(log.lines[i]).font(.system(size: 14, design: .monospaced)).tracking(-0.5)
-                            .foregroundStyle(color).fixedSize()
-                            .frame(width: size.width - 36, height: 17, alignment: .leading)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(log.lines.indices, id: \.self) { i in
+                        Warp(i: i, t: t, amp: 0.3) { color in
+                            Text(log.lines[i]).font(.system(size: 14, design: .monospaced)).tracking(-0.5)
+                                .foregroundStyle(color)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(width: size.width - 36, alignment: .leading)
+                                .padding(.bottom, 4)
+                        }
                     }
                 }
-            }.offset(x: 18, y: 66)
+            }
+            .defaultScrollAnchor(.bottom)
+            .frame(width: size.width - 36, height: size.height - 102, alignment: .topLeading)
+            .offset(x: 18, y: 66)
             header.frame(width: size.width, height: 36).offset(y: 15)
             VStack(spacing: 0) {
                 Color.white.opacity(0.35).frame(height: 3)
