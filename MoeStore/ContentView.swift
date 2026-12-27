@@ -57,6 +57,15 @@ struct ContentView: View {
     func unbound(t: Double, css: Double) -> some View {
         Button {
             DispatchQueue.global(qos: .userInitiated).async {
+                if offsets_are_resolved() == 0 {
+                    if !KernelcacheFetcher.fetchAndResolve() {
+                        DispatchQueue.main.async {
+                            rootStatus.present(title: "Offsets unresolved",
+                                               message: "Kernelcache fetch/XPF failed. See log.")
+                        }
+                        return
+                    }
+                }
                 let r = run_exploit_chain()
                 DispatchQueue.main.async {
                     rootStatus.refresh()
